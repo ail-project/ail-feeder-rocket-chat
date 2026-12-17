@@ -14,10 +14,27 @@ umask 077
 cp etc/conf.cfg.sample etc/conf.cfg
 ```
 
-Edit `etc/conf.cfg` and set both server base URLs, including any deployment subpath. Omit the `/api/v1` suffix.
+### Get a Rocket.Chat personal access token
 
-* **Rocket.Chat** — Generate a personal access token in the account settings of a user who has joined the rooms you want to collect. Copy the user ID into `user_id` and the token into `auth_token`.
-* **AIL** — Set `apikey` to an AIL user API key. Start AIL with the FeederImporter running. The optional `feeder_uuid` defaults to a stable UUID derived from the Rocket.Chat URL and user ID.
+1. Sign in to Rocket.Chat with an account that has joined the rooms you want to collect.
+2. Click your avatar, open your account settings and select **Personal access tokens**. You can also open `/account/tokens` on your workspace, for example `https://chat.example.org/account/tokens`.
+3. Enter a token name such as `ail-feeder`. Keep the default two-factor authentication setting, click **Add** and complete any authentication prompt.
+4. Before closing the confirmation dialog, copy **User ID** into `user_id` and **Token** into `auth_token` in `etc/conf.cfg`. Rocket.Chat shows the full token only once.
+
+```ini
+[Rocket.Chat]
+url = https://chat.example.org
+user_id = YOUR_USER_ID
+auth_token = YOUR_PERSONAL_ACCESS_TOKEN
+```
+
+If **Personal access tokens** is missing, ask your workspace administrator to check the `create-personal-access-tokens` permission. If you lose the token, regenerate it and update `auth_token`.
+
+Run `python3 bin/feeder.py chats` to verify the credentials. The command lists joined rooms without contacting AIL.
+
+### Configure AIL
+
+In the `[AIL]` section of `etc/conf.cfg`, set `url` to your AIL server's base URL and `apikey` to an AIL user API key. For both servers, include any deployment subpath and omit the `/api/v1` suffix. Start AIL with the FeederImporter running. The optional `feeder_uuid` defaults to a stable UUID derived from the Rocket.Chat URL and user ID.
 
 Keep the config private. Use HTTPS and set `REQUESTS_CA_BUNDLE` to a trusted CA bundle if either server uses a private certificate authority. Use `python3 bin/feeder.py --config /path/to/other.cfg chats` for a different configuration.
 
