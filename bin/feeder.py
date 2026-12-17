@@ -6,13 +6,14 @@ import configparser
 import json
 import logging
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
 from pyail import PyAILError
 
-from rocketchatlib import FeederError, ROOM_TYPES, RocketChat, ail_sender, feed_room, iso_date, parse_date, room_name
+from rocketchatlib import AuthenticationError, FeederError, ROOM_TYPES, RocketChat, ail_sender, feed_room, iso_date, parse_date, room_name
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / 'etc' / 'conf.cfg'
@@ -20,7 +21,7 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / 'etc' / 'conf.cfg'
 
 def monitor(client, send, args, destination):
     path = args.config.with_suffix('.state.json')
-    identity = [client.url, client.headers['X-User-Id'], destination.rstrip('/')]
+    identity = [client.url, client.user_id, destination.rstrip('/')]
     state = {'identity': identity, 'rooms': {}}
     if path.exists():
         state = json.loads(path.read_text())
@@ -86,11 +87,11 @@ def main(argv=None):
     if 'Rocket.Chat' not in config:
         parser.error('Missing [Rocket.Chat] configuration')
     rc = config['Rocket.Chat']
-    if not all(rc.get(key) for key in ('url', 'user_id', 'auth_token')):
-        parser.error('Set url, user_id and auth_token in [Rocket.Chat]')
+    if not rc.get('url'):
+        parser.error('Set url in [Rocket.Chat]')
 
-    with requests.Session() as session:
-        client = RocketChat(session, rc['url'], rc['user_id'], rc['auth_token'])
+    with requests.Session() as session, closing(RocketChat(session, rc['url'], rc.get('user_id'), rc.get('auth_token'),
+                                                          username=rc.get('username'), password=rc.get('password'))) as client:
         if args.command == 'chats':
             for rid, room in client.rooms().items():
                 print(rid, ROOM_TYPES[room['t']], room_name(room), sep='\t')
@@ -101,7 +102,7 @@ def main(argv=None):
         else:
             if 'AIL' not in config or not config['AIL'].get('url') or not config['AIL'].get('apikey'):
                 parser.error('Set url and apikey in [AIL]')
-            send = ail_sender(config['AIL'], client.url, rc['user_id'])
+            send = ail_sender(config['AIL'], client.url, client.user_id)
 
         if args.command == 'monitor':
             monitor(client, send, args, config['AIL']['url'])
@@ -121,5 +122,7 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         pass
-    except (FeederError, requests.RequestException, PyAILError, configparser.Error, OSError, ValueError, KeyError) as error:
+    except configparser.Error:
+        raise SystemExit('Invalid configuration file. Check the syntax against etc/conf.cfg.sample.') from None
+    except (AuthenticationError, FeederError, requests.RequestException, PyAILError, OSError, ValueError, KeyError) as error:
         raise SystemExit(f'Feeder failed: {error}') from None

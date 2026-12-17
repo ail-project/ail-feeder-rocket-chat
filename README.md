@@ -14,7 +14,11 @@ umask 077
 cp etc/conf.cfg.sample etc/conf.cfg
 ```
 
-### Get a Rocket.Chat personal access token
+### Choose how to sign in to Rocket.Chat
+
+In the `[Rocket.Chat]` section of `etc/conf.cfg`, set the workspace URL and fill in **one** credential pair. Leave the other pair blank or omit it. Existing token configurations work unchanged. Use HTTPS and keep the config private.
+
+#### Option 1 — Personal access token
 
 1. Sign in to Rocket.Chat with an account that has joined the rooms you want to collect.
 2. Click your avatar, open your account settings and select **Personal access tokens**. You can also open `/account/tokens` on your workspace, for example `https://chat.example.org/account/tokens`.
@@ -30,13 +34,28 @@ auth_token = YOUR_PERSONAL_ACCESS_TOKEN
 
 If **Personal access tokens** is missing, ask your workspace administrator to check the `create-personal-access-tokens` permission. If you lose the token, regenerate it and update `auth_token`.
 
-Run `python3 bin/feeder.py chats` to verify the credentials. The command lists joined rooms without contacting AIL.
+An existing session token also works with `user_id` and `auth_token`. The feeder never renews or logs out a token you supply.
+
+#### Option 2 — Username and password
+
+Use this option if the account can sign in with a password through the Rocket.Chat REST API. It does not need permission to create personal access tokens.
+
+```ini
+[Rocket.Chat]
+url = https://chat.example.org
+username = YOUR_USERNAME
+password = YOUR_PASSWORD
+```
+
+The feeder signs in at startup, keeps the session token in memory and logs out on exit. If the session expires, the feeder signs in again and retries the request once. If your workspace requires an interactive sign-in, such as SSO or a two-factor prompt, use a personal access token.
+
+Run `python3 bin/feeder.py chats` to verify either method without contacting AIL. Switching methods for the same Rocket.Chat account preserves the feeder UUID and monitor position when you keep the same config path and server URLs.
 
 ### Configure AIL
 
 In the `[AIL]` section of `etc/conf.cfg`, set `url` to your AIL server's base URL and `apikey` to an AIL user API key. For both servers, include any deployment subpath and omit the `/api/v1` suffix. Start AIL with the FeederImporter running. The optional `feeder_uuid` defaults to a stable UUID derived from the Rocket.Chat URL and user ID.
 
-Keep the config private. Use HTTPS and set `REQUESTS_CA_BUNDLE` to a trusted CA bundle if either server uses a private certificate authority. Use `python3 bin/feeder.py --config /path/to/other.cfg chats` for a different configuration.
+Set `REQUESTS_CA_BUNDLE` to a trusted CA bundle if either server uses a private certificate authority. Use `python3 bin/feeder.py --config /path/to/other.cfg chats` for a different configuration.
 
 ## List rooms and preview data
 

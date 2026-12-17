@@ -24,6 +24,10 @@ class FeederError(Exception):
     pass
 
 
+class AuthenticationError(Exception):
+    """Stop monitoring on rejected credentials instead of repeating failed logins."""
+
+
 def server_url(value):
     parts = urlsplit(value)
     if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username is not None or parts.query or parts.fragment:
@@ -96,15 +100,76 @@ def message_meta(address, room, message, upload=None):
 
 
 class RocketChat:
-    def __init__(self, session, url, user_id, token):
+    def __init__(self, session, url, user_id=None, token=None, *, username=None, password=None):
         self.session = session
         self.url = server_url(url)
+        self._credentials = None
+        if user_id and token and not (username or password):
+            self.headers = {'X-User-Id': user_id, 'X-Auth-Token': token}
+        elif username and password and not (user_id or token):
+            self._credentials = {'user': username, 'password': password}
+            self.headers = {}
+            self._login()
+        else:
+            raise AuthenticationError('Set exactly one pair in [Rocket.Chat]: user_id and auth_token, or username and password')
+
+    @property
+    def user_id(self):
+        return self.headers['X-User-Id']
+
+    def _login(self):
+        response = self.session.post(f'{self.url}/api/v1/login', json=self._credentials, timeout=TIMEOUT, allow_redirects=False)
+        if response.status_code != 200:
+            raise AuthenticationError(f'Rocket.Chat login failed (HTTP {response.status_code}). Check your credentials or use a personal access token if interactive login is required.')
+        try:
+            result = response.json()
+            user_id = result['data']['userId']
+            token = result['data']['authToken']
+        except (ValueError, KeyError, TypeError):
+            raise AuthenticationError('Invalid Rocket.Chat login response') from None
+        if result.get('status') != 'success' or not isinstance(user_id, str) or not user_id or not isinstance(token, str) or not token:
+            raise AuthenticationError('Rocket.Chat login did not return a valid session')
+        previous_id = self.headers.get('X-User-Id')
         self.headers = {'X-User-Id': user_id, 'X-Auth-Token': token}
+        if previous_id and previous_id != user_id:
+            raise AuthenticationError('Rocket.Chat account changed during session renewal')
+
+    def close(self):
+        # Only end sessions created by the feeder. A configured token belongs to the user.
+        if self._credentials and self.headers:
+            try:
+                response = self.session.post(f'{self.url}/api/v1/logout', headers=self.headers, timeout=TIMEOUT, allow_redirects=False)
+                if response.status_code not in (200, 204, 401):
+                    logging.warning('Rocket.Chat logout failed (HTTP %s)', response.status_code)
+            except requests.RequestException:
+                logging.warning('Could not close the Rocket.Chat session')
+
+    def _get(self, path, **kwargs):
+        def fetch(target, **options):
+            return self.session.get(self.url + target, headers=self.headers, timeout=TIMEOUT, allow_redirects=False, **options)
+
+        response = fetch(path, **kwargs)
+        if not self._credentials:
+            return response
+        if response.status_code == 403 and kwargs.get('stream'):
+            # Protected files return 403 for both expired sessions and permission denials.
+            response.close()
+            if fetch('/api/v1/me').status_code != 401:
+                return response
+        elif response.status_code == 401:
+            response.close()
+        else:
+            return response
+        self._login()
+        response = fetch(path, **kwargs)
+        if response.status_code == 401:
+            response.close()
+            raise AuthenticationError('Rocket.Chat rejected the renewed session')
+        return response
 
     def get(self, endpoint, **params):
         for attempt in range(3):
-            response = self.session.get(f'{self.url}/api/v1/{endpoint}', headers=self.headers, params=params,
-                                        timeout=TIMEOUT, allow_redirects=False)
+            response = self._get(f'/api/v1/{endpoint}', params=params)
             if response.status_code != 429 or attempt == 2:
                 break
             # Rocket.Chat reports the rate limit reset as milliseconds since the epoch.
@@ -150,8 +215,8 @@ class RocketChat:
         if any(not part or part in ('.', '..') or '/' in part or '\\' in part for part in (file_id, name)):
             raise FeederError('Invalid Rocket.Chat file path')
         # Never pass the account token to attachment URLs or redirect targets.
-        url = f"{self.url}/file-upload/{quote(file_id, safe='')}/{quote(name, safe='')}"
-        with self.session.get(url, headers=self.headers, timeout=TIMEOUT, stream=True, allow_redirects=False) as response:
+        path = f"/file-upload/{quote(file_id, safe='')}/{quote(name, safe='')}"
+        with self._get(path, stream=True) as response:
             if response.status_code != 200:
                 raise FeederError(f'Rocket.Chat file download returned HTTP {response.status_code}')
             content = bytearray()
