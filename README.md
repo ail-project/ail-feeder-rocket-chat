@@ -57,6 +57,18 @@ In the `[AIL]` section of `etc/conf.cfg`, set `url` to your AIL server's base UR
 
 Set `REQUESTS_CA_BUNDLE` to a trusted CA bundle if either server uses a private certificate authority. Use `python3 bin/feeder.py --config /path/to/other.cfg chats` for a different configuration.
 
+## Command-line options
+
+| Option | Available with | Default | Description |
+| --- | --- | --- | --- |
+| `--config PATH` | All commands | `etc/conf.cfg` | Choose a configuration file. Place this option before the command. |
+| `--since TIMESTAMP` | `messages`, `monitor` | All history for `messages`, current time for the first `monitor` poll per room | Start at this timestamp (inclusive). Use ISO 8601 with a time zone, e.g. `2025-01-01T00:00:00Z`. Saved monitoring progress takes precedence. |
+| `--media` | `messages`, `monitor` | Off | Download and send supported attachments up to 5 MB each to AIL. |
+| `--dry-run` | `messages` | Off | Print messages and metadata as JSON lines without contacting AIL or downloading attachments, even with `--media`. |
+| `--interval SECONDS` | `monitor` | `30` | Wait this many seconds between polls. Use a positive integer. |
+| `--once` | `monitor` | Off | Poll once, save progress and exit. |
+| `--help`, `-h` | All commands | — | Show general help or use it after a command for specific help, e.g. `monitor --help`. |
+
 ## List rooms and preview data
 
 ```sh
