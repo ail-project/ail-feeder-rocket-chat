@@ -1,0 +1,10 @@
+[Rocket.Chat]
+url = https://chat.example.org
+user_id =
+auth_token =
+
+[AIL]
+url = https://ail.example.org
+apikey =
+# Optional UUID. By default the feeder derives a stable UUID from the workspace and account.
+feeder_uuid =

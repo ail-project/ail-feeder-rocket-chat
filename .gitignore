@@ -1,0 +1,12 @@
+# Credentials and monitor progress
+*.cfg
+*.state.json
+*.state.tmp
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
