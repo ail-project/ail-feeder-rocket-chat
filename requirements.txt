@@ -1,0 +1,2 @@
+pyail>=0.0.19
+requests>=2.31
